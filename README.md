@@ -1,5 +1,7 @@
 # claude-petpet
 
+https://github.com/user-attachments/assets/e89187dc-2ee2-4da0-a58b-26918ee77d93
+
 Find UUIDs that produce specific [Claude Code](https://docs.anthropic.com/en/docs/claude-code) buddy companions.
 
 Claude Code assigns each user a procedurally generated buddy based on their
