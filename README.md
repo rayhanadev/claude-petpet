@@ -11,7 +11,7 @@ produce a buddy matching your desired species, rarity, stats, and cosmetics.
 ## Install
 
 ```bash
-bun install
+bun install -g claude-petpet
 ```
 
 ## Usage
@@ -19,9 +19,7 @@ bun install
 Interactive mode (recommended):
 
 ```bash
-bun run start
-# or
-bun src/cli.ts
+$ claude-petpet
 ```
 
 The CLI walks you through selecting filters (species, rarity, eyes, hat, shiny,
