@@ -73,6 +73,36 @@ export function rollFrom(userId: string): Roll {
   return { rarity, species, eye, hat, shiny, stats, peak, dump, total };
 }
 
+// Like rollFrom, but returns null early when any filter fails.
+// Avoids computing stats/hat/shiny when an earlier property already mismatches.
+export function rollFromFiltered(userId: string, filters: SearchFilters): Roll | null {
+  const rng = mulberry32(hashString(userId + SALT));
+
+  const rarity = rollRarity(rng);
+  if (filters.rarity && rarity !== filters.rarity) return null;
+
+  const species = pick(rng, SPECIES);
+  if (filters.species && species !== filters.species) return null;
+
+  const eye = pick(rng, EYES);
+  if (filters.eye && eye !== filters.eye) return null;
+
+  const hat = rarity === "common" ? "none" : pick(rng, HATS);
+  if (filters.hat && hat !== filters.hat) return null;
+
+  const shiny = rng() < 0.01;
+  if (filters.shiny && !shiny) return null;
+
+  const { stats, peak, dump } = rollStats(rng, rarity);
+  if (filters.peak && peak !== filters.peak) return null;
+  if (filters.dump && dump !== filters.dump) return null;
+
+  const total = Object.values(stats).reduce((a, b) => a + b, 0);
+  if (filters.minTotal && total < filters.minTotal) return null;
+
+  return { rarity, species, eye, hat, shiny, stats, peak, dump, total };
+}
+
 export function matchesFilters(roll: Roll, filters: SearchFilters): boolean {
   if (filters.species && roll.species !== filters.species) return false;
   if (filters.rarity && roll.rarity !== filters.rarity) return false;

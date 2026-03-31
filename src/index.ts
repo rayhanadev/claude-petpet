@@ -7,6 +7,7 @@ export {
   rollRarity,
   rollStats,
   rollFrom,
+  rollFromFiltered,
   matchesFilters,
   search,
 } from "./helpers.ts";

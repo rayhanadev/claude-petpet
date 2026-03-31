@@ -4,11 +4,13 @@
 import * as p from "@clack/prompts";
 
 import { RARITIES, SPECIES, EYES, HATS, STAT_NAMES } from "./enums.ts";
-import { STARS, YIELD_EVERY } from "./consts.ts";
-import { rollFrom, matchesFilters } from "./helpers.ts";
+import { STARS } from "./consts.ts";
+import { rollFromFiltered } from "./helpers.ts";
 import { renderSprite } from "./sprites.ts";
 import { c } from "./color.ts";
 import type { Rarity, StatName, SearchFilters, SearchResult } from "./types.ts";
+
+const WORKER_THRESHOLD = 500_000;
 
 const NONE = "__none__";
 
@@ -156,9 +158,7 @@ function formatSummary(filters: SearchFilters): string {
   return parts.join(", ") || "(any)";
 }
 
-async function searchWithProgress(
-  filters: SearchFilters,
-): Promise<{ results: SearchResult[]; searched: number }> {
+async function searchSingleThread(filters: SearchFilters): Promise<{ results: SearchResult[]; searched: number }> {
   const s = p.spinner({ indicator: "timer" });
   s.start("Searching...");
 
@@ -166,15 +166,14 @@ async function searchWithProgress(
   let searched = 0;
 
   for (let i = 0; i < filters.max; i++) {
-    if (i % YIELD_EVERY === 0 && i > 0) {
+    if (i % 50_000 === 0 && i > 0) {
       s.message(`Found ${results.length} match(es), ${i.toLocaleString()} searched`);
       await Bun.sleep(0);
     }
 
     const uuid = crypto.randomUUID();
-    const roll = rollFrom(uuid);
-
-    if (!matchesFilters(roll, filters)) continue;
+    const roll = rollFromFiltered(uuid, filters);
+    if (!roll) continue;
 
     results.push({ ...roll, uuid });
     results.sort((a, b) => b.total - a.total);
@@ -186,8 +185,79 @@ async function searchWithProgress(
 
   searched = searched || filters.max;
   s.stop(`Searched ${searched.toLocaleString()} seeds`);
-
   return { results, searched };
+}
+
+async function searchParallel(filters: SearchFilters): Promise<{ results: SearchResult[]; searched: number }> {
+  const numWorkers = navigator.hardwareConcurrency || 4;
+  const perWorker = Math.ceil(filters.max / numWorkers);
+
+  const s = p.spinner({ indicator: "timer" });
+  s.start(`Searching across ${numWorkers} workers...`);
+
+  const results: SearchResult[] = [];
+  const workerProgress = new Array<number>(numWorkers).fill(0);
+  let totalSearched = 0;
+
+  return new Promise((resolve) => {
+    const workers: Worker[] = [];
+    let doneCount = 0;
+
+    function terminateAll() {
+      for (const w of workers) w.terminate();
+    }
+
+    function finish() {
+      results.sort((a, b) => b.total - a.total);
+      results.length = Math.min(results.length, filters.limit);
+      s.stop(`Searched ${totalSearched.toLocaleString()} seeds across ${numWorkers} workers`);
+      resolve({ results, searched: totalSearched });
+    }
+
+    for (let i = 0; i < numWorkers; i++) {
+      const worker = new Worker(new URL("./worker.ts", import.meta.url));
+      workers.push(worker);
+
+      worker.onmessage = (event) => {
+        const msg = event.data;
+
+        if (msg.type === "match") {
+          results.push(msg.result);
+          // Keep only top N while collecting
+          if (results.length > filters.limit * 2) {
+            results.sort((a, b) => b.total - a.total);
+            results.length = filters.limit;
+          }
+          const searched = workerProgress.reduce((a, b) => a + b, 0);
+          s.message(`Found ${results.length} match(es), ${searched.toLocaleString()} searched`);
+
+          if (results.length >= filters.limit) {
+            totalSearched = searched;
+            terminateAll();
+            finish();
+          }
+        } else if (msg.type === "progress") {
+          workerProgress[i] = msg.searched;
+          const searched = workerProgress.reduce((a, b) => a + b, 0);
+          s.message(`Found ${results.length} match(es), ${searched.toLocaleString()} searched`);
+        } else if (msg.type === "done") {
+          workerProgress[i] = msg.searched;
+          doneCount++;
+          if (doneCount === numWorkers) {
+            totalSearched = workerProgress.reduce((a, b) => a + b, 0);
+            terminateAll();
+            finish();
+          }
+        }
+      };
+
+      worker.postMessage({ filters, count: perWorker });
+    }
+  });
+}
+
+async function searchWithProgress(filters: SearchFilters): Promise<{ results: SearchResult[]; searched: number }> {
+  return filters.max >= WORKER_THRESHOLD ? searchParallel(filters) : searchSingleThread(filters);
 }
 
 function padVisual(s: string, width: number): string {
