@@ -1,6 +1,6 @@
 {
   "name": "claude-petpet",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Find UUIDs that produce specific Claude Code buddy companions",
   "keywords": [
     "buddy",
